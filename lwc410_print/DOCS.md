@@ -180,6 +180,69 @@ script:
 Put the scripts on a dashboard. Tapping one opens a dialog with its fields.
 `print_homebox_label` needs `homebox_api_key`, or pass `name`/`location` in the payload.
 
+### Quick text labels from a dashboard
+
+A text field that stays on the dashboard: type `Noodles`, tap **Print**, or tap
+**Print + date** for `Noodles 05/26` (current month/year). The field is cleared after
+printing. Uses `rest_command.label_print_text` from above. Add to `configuration.yaml`:
+
+```yaml
+input_text:
+  label_text:
+    name: Label text
+    max: 100
+
+script:
+  print_label_field:
+    alias: Print
+    icon: mdi:printer
+    sequence:
+      - condition: template
+        value_template: "{{ states('input_text.label_text') | trim != '' }}"
+      - action: rest_command.label_print_text
+        data:
+          text: "{{ states('input_text.label_text') | trim }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.label_text
+        data:
+          value: ""
+  print_label_field_dated:
+    alias: Print + date
+    icon: mdi:calendar-today
+    sequence:
+      - condition: template
+        value_template: "{{ states('input_text.label_text') | trim != '' }}"
+      - action: rest_command.label_print_text
+        data:
+          text: "{{ states('input_text.label_text') | trim }} {{ now().strftime('%m/%y') }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.label_text
+        data:
+          value: ""
+```
+
+If `configuration.yaml` already has a `script:` key (for example the scripts above),
+add the two scripts under it instead of writing `script:` a second time.
+
+Dashboard card (Edit dashboard → Add card → Manual):
+
+```yaml
+type: entities
+title: Label printer
+entities:
+  - entity: input_text.label_text
+  - entity: script.print_label_field
+  - entity: script.print_label_field_dated
+  - entity: sensor.label_printer
+```
+
+Other date formats: `%d.%m.%y` → `24.05.26`, `%Y-%m-%d` → `2026-05-24`. A `\n` in the
+text field does not start a new row; use the `print_label` script for multi-row labels.
+If the printer is off, the sensor shows `waiting for printer` and the label prints as
+soon as it is switched on.
+
 ## HTTP API
 
 Authentication (if `api_token` is set): `Authorization: Bearer <token>`,
