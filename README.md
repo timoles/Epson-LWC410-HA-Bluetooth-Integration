@@ -5,7 +5,8 @@ Bluetooth Classic, directly from the Home Assistant host. No phone app, no cloud
 
 - Text labels, QR labels and **Homebox** inventory labels (QR to the item + name +
   asset id + location), rendered for 4–18 mm tape.
-- HTTP API for Home Assistant (`rest_command`), with a status sensor.
+- **Web UI in the Home Assistant sidebar**: type a text, see the preview, print.
+- HTTP API for automations (`rest_command`) and a status sensor.
 - **Homebox ≥ 0.27 integration**: the add-on acts as Homebox's label renderer, so
   Homebox's own *Print label* button prints on the LW-C410.
 - Jobs queue while the battery-powered printer is switched off and print as soon as it
@@ -24,7 +25,7 @@ supports Bluetooth Classic (e.g. TP-Link UB500), within range of the printer.
 1. Settings → Add-ons → Add-on store → ⋮ → **Repositories** → add
    `https://github.com/timoles/Epson-LWC410-HA-Bluetooth-Integration`.
 2. Install **LW-C410 Label Printer**, set the printer's Bluetooth address, an API token
-   and your Homebox URL, then start it.
+   and your Homebox URL, then start it. Enable *Show in sidebar* for the web UI.
 
 Configuration, the Home Assistant YAML, the Homebox settings and the HTTP API are
 documented in [`lwc410_print/DOCS.md`](lwc410_print/DOCS.md). Home Assistant shows

@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label printer</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1c1f24; --muted: #6b7280;
+    --line: #d9dde3; --accent: #03a9f4; --accent-text: #ffffff;
+    --ok: #2e7d32; --warn: #b26a00; --err: #c62828; --tape: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111315; --card: #1c1f23; --text: #e6e8eb; --muted: #9aa1ab;
+      --line: #33383f; --accent: #03a9f4; --accent-text: #ffffff;
+      --ok: #66bb6a; --warn: #ffb74d; --err: #ef5350; --tape: #f5f5f0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 16px; }
+  html, body { overflow-x: hidden; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; margin-bottom: 12px;
+  }
+  h1 { font-size: 20px; margin: 4px 0 12px; font-weight: 600; }
+  textarea {
+    width: 100%; resize: vertical; min-height: 56px; padding: 10px 12px;
+    font: inherit; font-size: 20px; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px;
+  }
+  textarea:focus, select:focus, button:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
+  }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .spacer { flex: 1; }
+  label.small { color: var(--muted); font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  select, .num {
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+  }
+  .num { width: 64px; }
+  button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); padding: 8px 14px; cursor: pointer;
+  }
+  button.primary {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-text);
+    font-weight: 600; padding: 10px 22px;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  .preview {
+    min-height: 72px; display: flex; align-items: center; justify-content: center;
+    background: repeating-linear-gradient(45deg, transparent 0 8px, rgba(127,127,127,.06) 8px 16px);
+    border-radius: 8px; padding: 12px; overflow-x: auto; min-width: 0;
+  }
+  .preview img {
+    image-rendering: pixelated; background: var(--tape);
+    box-shadow: 0 1px 3px rgba(0,0,0,.25); max-width: 100%; height: auto;
+  }
+  .preview .empty { color: var(--muted); font-size: 14px; }
+  #msg { min-height: 20px; margin-top: 10px; font-size: 14px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+  #status { display: flex; gap: 8px; align-items: center; font-size: 14px; flex-wrap: wrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+  #recent { display: flex; flex-wrap: wrap; gap: 6px; }
+  #recent button { font-size: 14px; padding: 4px 10px; border-radius: 999px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Label printer</h1>
+
+  <div class="card">
+    <textarea id="text" rows="2" maxlength="400" placeholder="Noodles 05/26" autofocus></textarea>
+    <p class="hint">Enter prints · Shift+Enter starts a second row (up to 4)</p>
+    <div class="row">
+      <button id="date" type="button" title="Append this month">+ date</button>
+      <select id="datefmt" title="Date format">
+        <option value="MM/YY">MM/YY</option>
+        <option value="DD.MM.YY">DD.MM.YY</option>
+        <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+      </select>
+      <span class="spacer"></span>
+      <label class="small">Tape
+        <select id="tape">
+          <option>4</option><option>6</option><option>9</option>
+          <option>12</option><option>18</option>
+        </select> mm
+      </label>
+      <label class="small">Copies <input id="copies" class="num" type="number" min="1" max="20" value="1"></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="preview" id="preview"><span class="empty">Preview appears as you type</span></div>
+    <div class="row">
+      <span class="spacer"></span>
+      <button id="print" class="primary" type="button" disabled>Print</button>
+    </div>
+    <div id="msg" role="status" aria-live="polite"></div>
+  </div>
+
+  <div class="card">
+    <h2>Printer</h2>
+    <div id="status"><span class="dot"></span><span id="statustext">…</span>
+      <span class="spacer"></span>
+      <button id="clear" type="button" hidden>Cancel queue</button>
+    </div>
+  </div>
+
+  <div class="card" id="recentcard" hidden>
+    <h2>Recent</h2>
+    <div id="recent"></div>
+  </div>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const text = $("text"), tape = $("tape"), copies = $("copies");
+  const preview = $("preview"), printBtn = $("print"), msg = $("msg");
+  let previewUrl = null, previewSeq = 0, timer = null, tapeTouched = false;
+
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem("lwc410." + key); return v === null ? fallback : JSON.parse(v); }
+      catch (e) { return fallback; }
+    },
+    set(key, value) { try { localStorage.setItem("lwc410." + key, JSON.stringify(value)); } catch (e) {} },
+  };
+
+  function say(text, cls) { msg.textContent = text; msg.className = cls || ""; }
+
+  function clean() { return text.value.split("\n").map((l) => l.trim()).filter(Boolean).join("\n"); }
+
+  // -- date ------------------------------------------------------------------
+  const pad = (n) => String(n).padStart(2, "0");
+  function dateString() {
+    const d = new Date(), y = d.getFullYear();
+    switch ($("datefmt").value) {
+      case "DD.MM.YY": return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${String(y).slice(2)}`;
+      case "YYYY-MM-DD": return `${y}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      default: return `${pad(d.getMonth() + 1)}/${String(y).slice(2)}`;
+    }
+  }
+  $("datefmt").value = store.get("datefmt", "MM/YY");
+  $("datefmt").addEventListener("change", () => store.set("datefmt", $("datefmt").value));
+  $("date").addEventListener("click", () => {
+    const v = text.value.replace(/\s+$/, "");
+    text.value = v ? `${v} ${dateString()}` : dateString();
+    text.focus();
+    schedulePreview(0);
+  });
+
+  // -- preview ---------------------------------------------------------------
+  function schedulePreview(delay) {
+    clearTimeout(timer);
+    timer = setTimeout(updatePreview, delay === undefined ? 250 : delay);
+  }
+
+  async function updatePreview() {
+    const value = clean();
+    const seq = ++previewSeq;
+    printBtn.disabled = !value;
+    if (!value) {
+      preview.innerHTML = '<span class="empty">Preview appears as you type</span>';
+      return;
+    }
+    const q = new URLSearchParams({ text: value, tape_mm: tape.value });
+    try {
+      const res = await fetch("api/preview/text?" + q.toString());
+      if (seq !== previewSeq) return;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        preview.innerHTML = "";
+        const span = document.createElement("span");
+        span.className = "empty err";
+        span.textContent = err.error || `Preview failed (${res.status})`;
+        preview.appendChild(span);
+        printBtn.disabled = true;
+        return;
+      }
+      const blob = await res.blob();
+      if (seq !== previewSeq) return;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.alt = "Label preview";
+      img.onload = () => {
+        // Show the tape at a readable height (2x the printer's dots, capped by width).
+        img.style.width = Math.min(img.naturalWidth * 2, preview.clientWidth - 24) + "px";
+      };
+      img.src = previewUrl;
+      preview.replaceChildren(img);
+    } catch (e) {
+      if (seq === previewSeq) say("Cannot reach the add-on", "err");
+    }
+  }
+
+  text.addEventListener("input", () => schedulePreview());
+  tape.addEventListener("change", () => { tapeTouched = true; schedulePreview(0); });
+  text.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      doPrint();
+    }
+  });
+
+  // -- print -----------------------------------------------------------------
+  async function doPrint() {
+    const value = clean();
+    if (!value || printBtn.disabled) return;
+    const n = Math.max(1, Math.min(20, parseInt(copies.value, 10) || 1));
+    printBtn.disabled = true;
+    say("Sending…");
+    try {
+      const res = await fetch("api/print/text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: value, copies: n, tape_mm: Number(tape.value) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && res.status !== 202) throw new Error(data.error || `HTTP ${res.status}`);
+      remember(value);
+      text.value = "";
+      schedulePreview(0);
+      text.focus();
+      follow(data.id, value);
+    } catch (e) {
+      say("Not printed: " + e.message, "err");
+      printBtn.disabled = !clean();
+    }
+  }
+  printBtn.addEventListener("click", doPrint);
+
+  async function follow(id, value) {
+    const label = value.replace(/\n/g, " / ");
+    for (let i = 0; i < 1800; i++) {          // up to ~2 h, matching the retry window
+      let job;
+      try {
+        const res = await fetch("api/jobs/" + encodeURIComponent(id));
+        if (!res.ok) return;
+        job = await res.json();
+      } catch (e) { await sleep(4000); continue; }
+      if (job.state === "done") return say(`Printed “${label}”`, "ok");
+      if (job.state === "failed") return say(`Failed: ${job.error || "unknown error"}`, "err");
+      if (job.state === "cancelled") return say(`Cancelled “${label}”`, "warn");
+      if (job.state === "waiting") say(`Waiting for the printer – switch it on (“${label}” is queued)`, "warn");
+      else say(job.state === "running" ? `Printing “${label}”…` : `Queued “${label}”`);
+      await sleep(job.state === "waiting" ? 4000 : 1500);
+    }
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // -- recent ----------------------------------------------------------------
+  function remember(value) {
+    const list = store.get("recent", []).filter((v) => v !== value);
+    list.unshift(value);
+    store.set("recent", list.slice(0, 10));
+    showRecent();
+  }
+  function showRecent() {
+    const list = store.get("recent", []);
+    const box = $("recent");
+    box.replaceChildren();
+    for (const value of list) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = value.replace(/\n/g, " / ");
+      b.title = "Use this text";
+      b.addEventListener("click", () => { text.value = value; text.focus(); schedulePreview(0); });
+      box.appendChild(b);
+    }
+    $("recentcard").hidden = list.length === 0;
+  }
+
+  // -- status ----------------------------------------------------------------
+  async function refreshStatus() {
+    const dot = document.querySelector("#status .dot"), out = $("statustext");
+    try {
+      const res = await fetch("api/status");
+      const s = await res.json();
+      let cls = "", txt;
+      if (s.busy) { cls = "ok"; txt = "Printing"; }
+      else if (s.waiting_for_printer) { cls = "warn"; txt = "Waiting for the printer – switch it on"; }
+      else if (s.printer && s.printer.ready) { cls = "ok"; txt = "Ready"; }
+      else if (s.printer) { cls = "warn"; txt = s.printer.error || s.printer.state; }
+      else { txt = "Not contacted yet (switch it on and print)"; }
+      if (s.printer && s.printer.tape_mm) txt += ` · ${s.printer.tape_mm} mm tape loaded`;
+      if (s.pending) txt += ` · ${s.pending} in queue`;
+      if (s.last_error && !s.busy && !s.waiting_for_printer) { cls = "err"; txt += ` · last error: ${s.last_error}`; }
+      if (s.simulate) txt += " · simulation";
+      dot.className = "dot " + cls;
+      out.textContent = txt;
+      $("clear").hidden = !s.pending;
+      if (!tapeTouched) {
+        const t = String((s.printer && s.printer.tape_mm) || s.configured_tape_mm || 12);
+        if (tape.value !== t && [...tape.options].some((o) => o.value === t)) {
+          tape.value = t;
+          schedulePreview(0);
+        }
+      }
+    } catch (e) {
+      dot.className = "dot err";
+      out.textContent = "Cannot reach the add-on";
+    }
+  }
+  $("clear").addEventListener("click", async () => {
+    try {
+      const res = await fetch("api/queue/clear", { method: "POST" });
+      const data = await res.json();
+      say(`Cancelled ${data.cancelled.length} job(s)`, "warn");
+    } catch (e) { say("Could not cancel", "err"); }
+    refreshStatus();
+  });
+
+  tape.value = "12";
+  showRecent();
+  refreshStatus();
+  setInterval(refreshStatus, 5000);
+})();
+</script>
+</body>
+</html>

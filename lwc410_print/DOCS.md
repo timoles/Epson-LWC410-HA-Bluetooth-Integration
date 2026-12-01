@@ -34,7 +34,7 @@ settings first, because they are not carried over.
 | `qr_uppercase` | Encode `/a/<asset id>` URLs in uppercase: same QR size, higher error correction. Homebox opens them (tested v0.27). |
 | `retry_minutes` | If the printer is off or out of range, keep the job and retry for this long (default 120, 0 = fail immediately). |
 | `retry_interval_s` | How often to try to reach the printer while a job waits (default 15). |
-| `port` | HTTP port (default 7099), on the host network. |
+| `port` | HTTP API port (default 7099), on the host network. Not 7098 (web UI). |
 | `log_level` | `debug` hexdumps all Bluetooth traffic. |
 
 **Printer switched off?** Print anyway. The job waits (`state: waiting`) and the add-on
@@ -46,6 +46,26 @@ does a connection lost in the middle of a label, so nothing is printed twice.
 First start: the log should say `RFCOMM sockets available`. Switch the printer on and
 run a status query (see API). Only one Bluetooth client can talk to the printer at a
 time: keep the Epson phone app disconnected.
+
+## Web UI (sidebar)
+
+The add-on adds **Label printer** to the Home Assistant sidebar (enable *Show in
+sidebar* on the add-on's Info tab, or use *Open web UI*). It works on the phone in
+the companion app, without any YAML or token:
+
+- Type the text, see the label preview, press **Enter** or **Print**.
+  Shift+Enter starts a second row (up to 4).
+- **+ date** appends the current date (`MM/YY`, `DD.MM.YY` or `YYYY-MM-DD`),
+  e.g. `Noodles 05/26`.
+- Tape width (taken from the printer once it has been contacted) and copies.
+- Printer status, the queue (with *Cancel queue*) and recently printed texts.
+
+If the printer is off, the label waits and prints as soon as you switch it on.
+
+The page is served through Home Assistant's ingress on port 7098. That port only
+answers requests from the Supervisor's ingress proxy; Home Assistant has already
+logged you in. The `api_token` is only needed for the HTTP API below (Homebox,
+`rest_command`).
 
 ## Homebox (Docker on the NAS)
 
@@ -72,7 +92,9 @@ HBOX_LABEL_MAKER_PRINT_COMMAND: "wget -q -O /dev/null --header=X-Api-Key:YOUR_TO
   which only fit as a dense QR code. With `homebox_api_key` set, the add-on replaces
   them with the asset URL.
 
-## Home Assistant
+## Home Assistant automations (optional)
+
+Not needed for the web UI. For automations, scripts or a status sensor:
 
 `secrets.yaml`:
 
@@ -179,69 +201,6 @@ script:
 
 Put the scripts on a dashboard. Tapping one opens a dialog with its fields.
 `print_homebox_label` needs `homebox_api_key`, or pass `name`/`location` in the payload.
-
-### Quick text labels from a dashboard
-
-A text field that stays on the dashboard: type `Noodles`, tap **Print**, or tap
-**Print + date** for `Noodles 05/26` (current month/year). The field is cleared after
-printing. Uses `rest_command.label_print_text` from above. Add to `configuration.yaml`:
-
-```yaml
-input_text:
-  label_text:
-    name: Label text
-    max: 100
-
-script:
-  print_label_field:
-    alias: Print
-    icon: mdi:printer
-    sequence:
-      - condition: template
-        value_template: "{{ states('input_text.label_text') | trim != '' }}"
-      - action: rest_command.label_print_text
-        data:
-          text: "{{ states('input_text.label_text') | trim }}"
-      - action: input_text.set_value
-        target:
-          entity_id: input_text.label_text
-        data:
-          value: ""
-  print_label_field_dated:
-    alias: Print + date
-    icon: mdi:calendar-today
-    sequence:
-      - condition: template
-        value_template: "{{ states('input_text.label_text') | trim != '' }}"
-      - action: rest_command.label_print_text
-        data:
-          text: "{{ states('input_text.label_text') | trim }} {{ now().strftime('%m/%y') }}"
-      - action: input_text.set_value
-        target:
-          entity_id: input_text.label_text
-        data:
-          value: ""
-```
-
-If `configuration.yaml` already has a `script:` key (for example the scripts above),
-add the two scripts under it instead of writing `script:` a second time.
-
-Dashboard card (Edit dashboard → Add card → Manual):
-
-```yaml
-type: entities
-title: Label printer
-entities:
-  - entity: input_text.label_text
-  - entity: script.print_label_field
-  - entity: script.print_label_field_dated
-  - entity: sensor.label_printer
-```
-
-Other date formats: `%d.%m.%y` → `24.05.26`, `%Y-%m-%d` → `2026-05-24`. A `\n` in the
-text field does not start a new row; use the `print_label` script for multi-row labels.
-If the printer is off, the sensor shows `waiting for printer` and the label prints as
-soon as it is switched on.
 
 ## HTTP API
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Web UI in the Home Assistant sidebar (ingress): type text, live preview, Print,
+  `+ date`, tape/copies, printer status, queue and recent texts. No YAML needed.
+- The API rejects a negative or invalid `Content-Length` and drops connections
+  idle for 60 s.
+
 ## 0.3.0
 
 - Jobs wait for the printer: if it is off or out of range, the job is kept and

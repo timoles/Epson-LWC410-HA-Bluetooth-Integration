@@ -63,6 +63,14 @@ KEEP_JOBS = 50
 SIMULATE = os.environ.get("LWC410_SIMULATE") == "1"
 # Test aid: in simulate mode the printer counts as "off" while this file exists.
 SIMULATE_OFFLINE = os.environ.get("LWC410_SIMULATE_OFFLINE", "")
+# Web UI behind Home Assistant ingress. Must match ingress_port in config.yaml.
+INGRESS_PORT = int(os.environ.get("LWC410_INGRESS_PORT", "7098"))
+# The Supervisor's ingress proxy. HA has already authenticated the user, so
+# requests from this address need no API token. Others get 403 on this port.
+INGRESS_PEER = "172.30.32.2"
+# Test aid: accept the ingress port from any address (local tests only).
+INGRESS_ANY = os.environ.get("LWC410_INGRESS_ANY") == "1"
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
 # ---------------------------------------------------------------------------
@@ -533,12 +541,15 @@ def status_dict(status):
 # HTTP
 # ---------------------------------------------------------------------------
 
-def make_handler(options, worker, renderer):
+def make_handler(options, worker, renderer, ingress=False):
+    """ingress=False: the LAN API (token auth). ingress=True: the web UI and
+    the same API, only for the Supervisor's ingress proxy."""
     token = options["api_token"].strip()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "lwc410-print/1"
         protocol_version = "HTTP/1.1"
+        timeout = 60                # drop idle or stalled connections
 
         def log_message(self, fmt, *args):
             log.debug("%s %s", self.address_string(), fmt % args)
@@ -565,7 +576,27 @@ def make_handler(options, worker, renderer):
             self.end_headers()
             self.wfile.write(data)
 
+        def send_file(self, name, content_type):
+            with open(os.path.join(WEB_DIR, name), "rb") as handle:
+                data = handle.read()
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; img-src 'self' blob:; "
+                             "style-src 'self' 'unsafe-inline'; "
+                             "script-src 'self' 'unsafe-inline'; frame-ancestors 'self'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def from_ingress_proxy(self):
+            return INGRESS_ANY or self.client_address[0] == INGRESS_PEER
+
         def authorized(self):
+            if ingress:
+                return True             # peer already checked in route()
             if not token:
                 return True
             auth = self.headers.get("Authorization", "")
@@ -582,8 +613,11 @@ def make_handler(options, worker, renderer):
             return hmac.compare_digest(given.strip().encode(), token.encode())
 
         def read_body(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise BadRequest("invalid Content-Length")
+            if length < 0 or length > MAX_BODY:
                 raise BadRequest("request body too large")
             return self.rfile.read(length) if length else b""
 
@@ -613,6 +647,13 @@ def make_handler(options, worker, renderer):
             try:
                 if path == "/api/health":
                     return self.send_json(200, {"ok": True})
+                if ingress:
+                    if not self.from_ingress_proxy():
+                        log.warning("ingress port: refused request from %s",
+                                    self.client_address[0])
+                        return self.send_json(403, {"error": "ingress only"})
+                    if method == "GET" and path in ("", "/index.html"):
+                        return self.send_file("index.html", "text/html; charset=utf-8")
                 if not path.startswith("/api/"):
                     return self.send_json(404, {"error": "not found"})
                 if not self.authorized():
@@ -744,10 +785,21 @@ def main():
     worker = PrinterWorker(options)
     worker.start()
     renderer = Renderer(options)
+    if options["port"] == INGRESS_PORT:
+        log.error("port %d is reserved for the web UI; set another port", INGRESS_PORT)
+        sys.exit(1)
+    # host_network: the ingress port is reachable from the LAN too, but answers
+    # only the Supervisor's proxy address (see from_ingress_proxy).
+    ui = ThreadingHTTPServer(("0.0.0.0", INGRESS_PORT),
+                             make_handler(options, worker, renderer, ingress=True))
+    ui.daemon_threads = True
+    threading.Thread(target=ui.serve_forever, name="ingress", daemon=True).start()
+    log.info("web UI (Home Assistant sidebar) on port %d", INGRESS_PORT)
+
     server = ThreadingHTTPServer(("0.0.0.0", options["port"]),
                                  make_handler(options, worker, renderer))
     server.daemon_threads = True
-    log.info("listening on port %d", options["port"])
+    log.info("API listening on port %d", options["port"])
     server.serve_forever()
 
 

@@ -1,5 +1,5 @@
 name: LW-C410 Label Printer
-version: "0.3.0"
+version: "0.4.0"
 slug: lwc410_print
 description: Print text, QR and Homebox labels on an Epson LabelWorks LW-C410 over Bluetooth
 url: https://github.com/timoles/Epson-LWC410-HA-Bluetooth-Integration
@@ -8,6 +8,11 @@ arch:
   - aarch64
 startup: application
 boot: auto
+# Web UI in the Home Assistant sidebar. Fixed port, answers only the Supervisor.
+ingress: true
+ingress_port: 7098
+panel_icon: mdi:label-outline
+panel_title: Label printer
 # Bluetooth sockets only exist in the host network namespace.
 host_network: true
 # bluetoothctl talks to the host's BlueZ over D-Bus (adapter power on).
